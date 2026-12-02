@@ -22,6 +22,8 @@ JUnit Doctor finds the nearest `pom.xml` and scans the Java test sources. The fi
 
 In a terminal, the scan shows progress, then a doctor face, a score per module and findings grouped by rule. Press **Enter** to explore findings, **↑/↓** to select a rule, and **Enter** again for its file, line and suggested fix. Use **↑/↓** to step through locations, **Esc** to go back and **q** to quit. A clean run exits immediately. Pipes and CI print the locations directly.
 
+To fix one finding, open its detail screen and press **f**. JUnit Doctor opens the Codex CLI in your Maven project with the selected location and asks it to edit the test and run the affected tests. Review the saved changes in your editor’s Source Control view or with `git diff`, then rerun `junit-doctor` to refresh the report. Pressing **f** on the rule list selects all findings for the highlighted rule in that module. Pressing it on the scan summary selects the whole report. This action uses your local `codex` command and its configured permissions.
+
 File health is the percentage of scanned Java test files with zero findings, rounded down. Each affected file counts once. An empty scope has no score. If a JUnit 4-only test is present and the scanner cannot establish the runner configuration, the report shows a partial scan and withholds the score. Warnings about clearer assertions can occur in passing tests.
 
 A normal run scans all configured test roots and saves each module's diagnostics to its build directory, normally `target/junit-doctor.json`. To review changed test files, use `junit-doctor --scope files --base main`. This checks the working-tree contents of files changed since the merge base with `main`, including staged and unstaged edits. It reports every finding in those files, including pre-existing ones. Add `--include-untracked` to include new, untracked files. A scoped run writes `target/junit-doctor-files.json` separately. Use `--ci` to return a failing exit code for findings.
@@ -47,6 +49,7 @@ From this directory, run the integration suite with Python 3 and Maven available
 ```sh
 python3 verify.py
 node --test verification/terminal.test.cjs
+python3 verification/handoff.py
 ```
 
 The sample uses Java 17 source, Surefire 3.5.4, JUnit Jupiter/Vintage 5.12.2, JUnit 4.13.2 and AssertJ 3.27.3. The captured run used Maven 3.9.16 and JDK 26.0.2. The fixture uses a custom `spec/` test source root. The optional `--local-repo PATH` and `--offline` flags support an isolated, prewarmed Maven repository. New evidence is written to `target/verification/` by default.

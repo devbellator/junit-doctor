@@ -76,7 +76,7 @@ function renderReport({ result, reportPath }, detailed) {
     }
   }
   console.log(color(2, "  Full diagnostics: " + clean(reportPath)));
-  return groups.map(g => ({ ...g, module: clean(module) }));
+  return groups.map(g => ({ ...g, module: clean(module), reportPath }));
 }
 
 async function browse(groups) {
@@ -91,11 +91,11 @@ async function browse(groups) {
       const first = Math.max(0, index - span + 1);
       groups.slice(first, first + span).forEach((item, i) => rows.push(
         (first + i === index ? color(36, "❯ ") : "  ") + item.title + " × " + item.sites.length + " · " + item.module));
-      rows.push("", "↑/↓ select   Enter details   q quit");
+      rows.push("", "↑/↓ select   Enter details   f fix selected rule with Codex   q quit");
     } else {
       const f = g.sites[site];
       rows.push(g.title, g.module + " · " + g.rule, "", location(f), clean(f.message), "",
-        (site + 1) + " of " + g.sites.length, "↑/↓ location   Esc back   q quit");
+        (site + 1) + " of " + g.sites.length, "↑/↓ location   f fix this finding with Codex   Esc back   q quit");
     }
     out.write("\x1b[H\x1b[2J" + rows.join("\n"));
   }
@@ -116,6 +116,11 @@ async function browse(groups) {
     function keypress(_, key = {}) {
       if (key.ctrl && key.name === "c") return finish(130);
       if (key.name === "q" || (key.ctrl && key.name === "d")) return finish(0);
+      if (key.name === "f" && !key.ctrl && !key.meta) {
+        if (!inBrowser) return finish(groups);
+        const group = groups[index];
+        return finish(site === null ? [group] : [{ ...group, sites: [group.sites[site]] }]);
+      }
       if (!inBrowser) {
         if (key.name === "escape") return finish(0);
         if (key.name !== "return") return;
@@ -139,7 +144,7 @@ async function browse(groups) {
     out.on("resize", paint);
     process.once("SIGTERM", term);
     process.once("SIGHUP", hup);
-    console.log("\nEnter to explore findings · q to quit");
+    console.log("\nEnter to explore findings · f to fix all findings with Codex · q to quit");
   });
 }
 module.exports = { count, interactive, renderReport, startProgress, browse };

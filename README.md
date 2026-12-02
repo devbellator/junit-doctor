@@ -4,18 +4,20 @@ A Maven plugin that scans a module’s Java test sources for three ways a test c
 
 ## Quick start
 
-On macOS or Linux, install the CLI from this repository. Building it requires Git, Node.js 18+ with npm, Maven 3.9.9+ in the 3.9 series and a JDK 17+.
+From the directory containing your project's `pom.xml`, download and run JUnit Doctor with one command.
 
 ```sh
-git clone https://github.com/devbellator/junit-doctor.git
-cd junit-doctor
-npm pack
-npm install --global ./junit-doctor-0.1.0.tgz
+npx --yes https://github.com/devbellator/junit-doctor/releases/download/v0.1.0/junit-doctor-0.1.0.tgz
 ```
 
-From the directory containing the Maven project's `pom.xml`, run
+Requires macOS or Linux, Node.js 18+ with npm, Maven 3.9.9+ in the 3.9 series (or a compatible project wrapper), and a project-compatible JDK 17+.
+
+### Install the short command
+
+Install the same release once, then use `junit-doctor` in your Maven projects.
 
 ```sh
+npm install --global https://github.com/devbellator/junit-doctor/releases/download/v0.1.0/junit-doctor-0.1.0.tgz
 junit-doctor
 ```
 

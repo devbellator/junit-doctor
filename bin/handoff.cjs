@@ -1,15 +1,45 @@
 const { spawnSync } = require("node:child_process");
-const { accessSync, constants, mkdtempSync, statSync, writeFileSync } = require("node:fs");
+const { accessSync, constants, mkdtempSync, realpathSync, statSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 
 const launchers = [
-  { label: "Codex", command: "codex", args: prompt => ["--", prompt] },
-  { label: "Claude Code", command: "claude", args: prompt => [prompt] },
-  { label: "Cursor Agent", command: "cursor-agent", args: prompt => [prompt] },
-  { label: "VS Code Chat", command: "code", args: prompt => ["chat", "--mode", "agent", prompt] },
-  { label: "Cursor IDE · paste into chat", command: "cursor" },
+  { label: "Codex", command: "codex", commands: prompt => [["--", prompt]] },
+  { label: "Claude Code", command: "claude", commands: prompt => [[prompt]] },
+  { label: "Cursor Agent", command: "cursor-agent", commands: prompt => [[prompt]] },
+  { label: "VS Code Chat", command: "code", commands: prompt => [["chat", "--mode", "agent", prompt]] },
+  { label: "Cursor IDE", command: "cursor", commands: cursorCommands },
   { label: "IntelliJ IDEA · paste into chat", command: "idea" },
 ];
+
+function cursorCommands(prompt, project, reportPath) {
+  const text = "Maven project: " + JSON.stringify(project) + "\n" + prompt;
+  const prefix = "cursor://anysphere.cursor-deeplink/prompt?workspace=" + encodeURIComponent(path.basename(project)) + "&text=";
+  let link = prefix + encodeURIComponent(text);
+  if (link.length > 10000) {
+    const folder = mkdtempSync(path.join(path.dirname(reportPath), "junit-doctor-fix-"));
+    const file = path.join(folder, "fix-request.txt");
+    writeFileSync(file, text, { mode: 0o600 });
+    link = prefix + encodeURIComponent("Apply the JUnit Doctor fix request in " + JSON.stringify(file) + ".");
+    if (link.length > 10000) throw new Error("The path to the saved fix request exceeds Cursor’s link length limit.");
+  }
+  return [[project], ["--open-url", link]];
+}
+
+function cursorEditorLauncher(executable) {
+  if (process.platform === "darwin") {
+    const real = realpathSync(executable);
+    if (real.endsWith(".app/Contents/Resources/app/bin/cursor")) {
+      const bundled = path.join(path.dirname(real), "code");
+      try {
+        accessSync(bundled, constants.X_OK);
+        return bundled;
+      } catch {
+        return executable;
+      }
+    }
+  }
+  return executable;
+}
 
 function destinations() {
   const folders = process.env.PATH?.split(path.delimiter) ?? [];
@@ -23,7 +53,7 @@ function destinations() {
       } catch {
         continue;
       }
-      choices.push({ ...launcher, executable });
+      choices.push({ ...launcher, executable: launcher.command === "cursor" ? cursorEditorLauncher(executable) : executable });
       break;
     }
   }
@@ -47,16 +77,26 @@ function handoff(project, groups, destination) {
     "Preserve the intended test behavior and existing user changes. If the intended assertion is unclear, ask me. " +
     "Run the affected tests and report the results. Leave your edits unstaged for review in Git.\n\n" + diagnostics;
   const showPrompt = () => console.log("Paste this into your agent or IDE chat in " + JSON.stringify(project) + ":\n\n" + prompt);
-  if (!destination.args) showPrompt();
+  if (!destination.commands) showPrompt();
   if (!destination.executable) return 0;
   console.log("Opening " + destination.label.split(" · ")[0] + "…");
-  const args = destination.args ? destination.args(prompt) : [project];
-  const child = spawnSync(destination.executable, args, { cwd: project, stdio: "inherit" });
-  if (child.error || child.status !== 0) {
-    console.error(destination.command + " exited: " + (child.error?.message ?? child.signal ?? child.status));
-    if (destination.args && !child.signal) showPrompt();
-    return child.status ?? (child.signal === "SIGINT" ? 130 : 1);
+  let commands;
+  try {
+    commands = destination.commands?.(prompt, project, selection[0].reportPath) ?? [[project]];
+  } catch (error) {
+    console.error(error.message);
+    showPrompt();
+    return 1;
   }
+  for (const commandArgs of commands) {
+    const child = spawnSync(destination.executable, commandArgs, { cwd: project, stdio: "inherit" });
+    if (child.error || child.status !== 0) {
+      console.error(destination.command + " exited: " + (child.error?.message ?? child.signal ?? child.status));
+      if (destination.commands && !child.signal) showPrompt();
+      return child.status ?? (child.signal === "SIGINT" ? 130 : 1);
+    }
+  }
+  if (destination.command === "cursor") console.log("Review the prefilled request in Cursor chat and press Send.");
   console.log("Review local edits in Source Control or with git diff. Run junit-doctor again to refresh the findings.");
   return 0;
 }

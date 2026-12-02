@@ -24,7 +24,7 @@ In a terminal, the scan shows progress, then a doctor face, a score per module a
 
 To fix one finding, open its detail screen, press **f**, choose an agent or IDE with **↑/↓**, and press **Enter**. **Esc** returns to the finding. On the rule list, **f** selects that rule’s findings in the highlighted module. On the scan summary, it selects all findings.
 
-The chooser detects supported commands on your PATH. Codex (`codex`), Claude Code (`claude`), Cursor Agent (`cursor-agent`) and VS Code Chat (`code`) receive the fix request directly. Cursor IDE (`cursor`) and IntelliJ IDEA (`idea`) open the Maven project and print the request to paste into chat. **Show prompt for another tool** is always available. Multi-finding requests save the selection beside the Maven report so your IDE can read it after JUnit Doctor exits.
+The chooser detects supported commands on your PATH. Codex (`codex`), Claude Code (`claude`), Cursor Agent (`cursor-agent`) and VS Code Chat (`code`) receive the fix request directly. Choose **Cursor IDE** (`cursor`) to open the Maven project with the fix request prefilled in Cursor chat. Review it and press **Send**. IntelliJ IDEA (`idea`) opens the project and prints the request to paste into chat. **Show prompt for another tool** is always available. Multi-finding requests save the selection beside the Maven report so your IDE can read it after JUnit Doctor exits.
 
 Review the edits in your editor’s Source Control view or with `git diff`, then rerun `junit-doctor` to refresh the report.
 

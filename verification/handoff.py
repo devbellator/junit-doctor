@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import parse_qs, urlsplit
 
 repository = Path(__file__).resolve().parents[1]
 doctor = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else repository / "bin/junit-doctor.cjs"
@@ -86,7 +87,12 @@ Path(os.environ["CAPTURE"]).write_text(json.dumps(groups))
         path.write_text("""#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
-Path(os.environ["CAPTURE"]).write_text(json.dumps([Path(sys.argv[0]).name, os.getcwd(), sys.argv[1:]]))
+if Path(sys.argv[0]).name == "cursor" and sys.argv[1:] == [os.getcwd()]:
+    Path(os.environ["CAPTURE"]).write_text("opened workspace")
+else:
+    if Path(sys.argv[0]).name == "cursor":
+        assert Path(os.environ["CAPTURE"]).read_text() == "opened workspace"
+    Path(os.environ["CAPTURE"]).write_text(json.dumps([Path(sys.argv[0]).name, os.getcwd(), sys.argv[1:]]))
 """)
         path.chmod(0o755)
     capture = temp / "capture.json"
@@ -124,11 +130,21 @@ Path(os.environ["CAPTURE"]).write_text(json.dumps([Path(sys.argv[0]).name, os.ge
         interact(project, env, [*steps, choose_first])
         command, cwd, args = json.loads(capture.read_text())
         assert command == name and Path(cwd) == project.resolve()
-        if name in ("cursor", "idea"):
+        if name == "idea":
             assert args == [cwd]
         else:
-            assert args[:-1] == (["chat", "--mode", "agent"] if name == "code" else [])
-            manifest = Path(json.loads(args[-1].split(" diagnostics from ", 1)[1][:-1]))
+            prompt = args[-1]
+            if name == "cursor":
+                assert args[:-1] == ["--open-url"]
+                link = urlsplit(prompt)
+                assert (link.scheme, link.netloc, link.path) == ("cursor", "anysphere.cursor-deeplink", "/prompt")
+                params = parse_qs(link.query)
+                assert params["workspace"] == [project.name]
+                prompt, = params["text"]
+                assert json.dumps(cwd) in prompt
+            else:
+                assert args[:-1] == (["chat", "--mode", "agent"] if name == "code" else [])
+            manifest = Path(json.loads(prompt.split(" diagnostics from ", 1)[1][:-1]))
             assert sum(len(g["sites"]) for g in json.loads(manifest.read_text())) == 2
 
     capture.unlink()

@@ -3,12 +3,12 @@ const { accessSync, constants, mkdtempSync, realpathSync, statSync, writeFileSyn
 const path = require("node:path");
 
 const launchers = [
-  { label: "Codex", command: "codex", commands: prompt => [["--", prompt]] },
-  { label: "Claude Code", command: "claude", commands: prompt => [[prompt]] },
-  { label: "Cursor Agent", command: "cursor-agent", commands: prompt => [[prompt]] },
-  { label: "VS Code Chat", command: "code", commands: prompt => [["chat", "--mode", "agent", prompt]] },
-  { label: "Cursor IDE", command: "cursor", commands: cursorCommands },
-  { label: "IntelliJ IDEA · paste into chat", command: "idea" },
+  { label: "Cursor CLI", binaries: ["agent", "cursor-agent"], commands: prompt => [[prompt]] },
+  { label: "Codex", binaries: ["codex"], commands: prompt => [["--", prompt]] },
+  { label: "Claude Code", binaries: ["claude"], commands: prompt => [[prompt]] },
+  { label: "VS Code Chat", binaries: ["code"], commands: prompt => [["chat", "--mode", "agent", prompt]] },
+  { label: "Cursor IDE", binaries: ["cursor"], commands: cursorCommands },
+  { label: "IntelliJ IDEA · paste into chat", binaries: ["idea"] },
 ];
 
 function cursorCommands(prompt, project, reportPath) {
@@ -41,21 +41,30 @@ function cursorEditorLauncher(executable) {
   return executable;
 }
 
-function destinations() {
-  const folders = process.env.PATH?.split(path.delimiter) ?? [];
-  const choices = [];
-  for (const launcher of launchers) {
-    for (const folder of folders) {
-      const executable = path.resolve(folder, launcher.command);
+function findExecutable(folders, binaries) {
+  for (const folder of folders) {
+    for (const command of binaries) {
+      const executable = path.resolve(folder, command);
       try {
         accessSync(executable, constants.X_OK);
         if (!statSync(executable).isFile()) continue;
+        if (command === "agent" && path.basename(realpathSync(executable)) !== "cursor-agent") continue;
       } catch {
         continue;
       }
-      choices.push({ ...launcher, executable: launcher.command === "cursor" ? cursorEditorLauncher(executable) : executable });
-      break;
+      return executable;
     }
+  }
+}
+
+function destinations() {
+  const folders = process.env.PATH?.split(path.delimiter) ?? [];
+  const choices = [];
+  for (const { label, binaries, commands } of launchers) {
+    const executable = findExecutable(folders, binaries);
+    if (!executable) continue;
+    const command = path.basename(executable);
+    choices.push({ label, commands, command, executable: command === "cursor" ? cursorEditorLauncher(executable) : executable });
   }
   return [...choices, { label: "Show prompt for another tool" }];
 }

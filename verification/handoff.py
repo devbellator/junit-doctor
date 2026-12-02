@@ -62,14 +62,14 @@ with tempfile.TemporaryDirectory() as folder:
     test.write_text(source)
     (project / ".gitignore").write_text("target/\n")
     shutil.copyfile(repository / "fixtures/sample/pom.xml", project / "pom.xml")
-    agent = temp / "codex"
-    agent.write_text("""#!/usr/bin/env python3
+    cursor_cli = temp / "cursor-agent"
+    cursor_cli.write_text("""#!/usr/bin/env python3
 import json, os, sys, termios
 from pathlib import Path
-assert sys.argv[1] == "--" and len(sys.argv) == 3
+assert Path(sys.argv[0]).name == "agent" and len(sys.argv) == 2
 assert termios.tcgetattr(0)[3] & termios.ICANON
 assert Path.cwd() == Path(os.environ["PROJECT"]).resolve()
-data = sys.argv[2].split("\\n\\n", 1)[1]
+data = sys.argv[1].split("\\n\\n", 1)[1]
 if data.startswith("{"):
     groups = [json.loads(data)]
     finding, = groups[0]["sites"]
@@ -81,8 +81,9 @@ else:
     groups = json.loads(Path(manifest).read_text())
 Path(os.environ["CAPTURE"]).write_text(json.dumps(groups))
 """)
-    agent.chmod(0o755)
-    for name in ("claude", "cursor-agent", "code", "cursor", "idea"):
+    cursor_cli.chmod(0o755)
+    (temp / "agent").symlink_to(cursor_cli)
+    for name in ("codex", "claude", "code", "cursor", "idea"):
         path = temp / name
         path.write_text("""#!/usr/bin/env python3
 import json, os, sys
@@ -96,7 +97,7 @@ else:
 """)
         path.chmod(0o755)
     capture = temp / "capture.json"
-    env = {**os.environ, "PATH": str(temp) + os.pathsep + os.environ["PATH"], "TERM": "xterm",
+    env = {**os.environ, "PATH": str(temp) + os.pathsep + os.environ["PATH"], "TERM": "xterm", "NO_COLOR": "1",
            "CAPTURE": str(capture), "PROJECT": str(project)}
     env.pop("CI", None)
 
@@ -114,7 +115,7 @@ else:
     detail = b"f fix this finding"
     picker = b"Enter open"
     choose_first = (picker, b"\r")
-    interact(project, env, [(summary, b"f"), choose_first])
+    interact(project, env, [(summary, b"f"), ("❯ Cursor CLI".encode(), None), choose_first])
     assert sorted(len(g["sites"]) for g in json.loads(capture.read_text())) == [1, 2]
     interact(project, env, [(summary, b"\r"), (rules, b"\x1b[B"), (rules, b"f"), choose_first])
     group, = json.loads(capture.read_text())
@@ -124,7 +125,7 @@ else:
     assert git("diff", "--name-only").strip() == "spec/example/ExampleTest.java"
     assert not git("diff", "--cached", "--name-only")
     assert test.read_text() == source.replace('assertEquals(true, "second"', 'assertTrue("second"')
-    for index, name in enumerate(("claude", "cursor-agent", "code", "cursor", "idea"), start=1):
+    for index, name in enumerate(("codex", "claude", "code", "cursor", "idea"), start=1):
         steps = [(summary, b"f"), (picker, b"\x1b"), (b"\x1b[?1049l", b"f")]
         steps += [(picker, b"\x1b[B")] * index
         interact(project, env, [*steps, choose_first])
@@ -143,7 +144,7 @@ else:
                 prompt, = params["text"]
                 assert json.dumps(cwd) in prompt
             else:
-                assert args[:-1] == (["chat", "--mode", "agent"] if name == "code" else [])
+                assert args[:-1] == {"code": ["chat", "--mode", "agent"], "codex": ["--"]}.get(name, [])
             manifest = Path(json.loads(prompt.split(" diagnostics from ", 1)[1][:-1]))
             assert sum(len(g["sites"]) for g in json.loads(manifest.read_text())) == 2
 

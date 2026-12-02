@@ -1,7 +1,10 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { execFileSync } = require("node:child_process");
+const { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const path = require("node:path");
+const { destinations } = require("../bin/handoff.cjs");
 
 const terminal = path.resolve(__dirname, "../bin/terminal.cjs");
 function render(status, filesScanned, findings = []) {
@@ -34,4 +37,35 @@ test("distinct files determine the score and detailed output names every site", 
   assert.match(output, /Test.java:12:8/);
   assert.match(output, /Test.java:14:8/);
   assert.doesNotMatch(output, /\x1b|Enter to explore/);
+});
+
+test("the chooser recognizes both Cursor CLI names and ignores unrelated agent commands", t => {
+  const root = mkdtempSync(path.join(tmpdir(), "junit-doctor-path-"));
+  const bin = path.join(root, "bin");
+  const originalPath = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = originalPath;
+    rmSync(root, { recursive: true, force: true });
+  });
+  mkdirSync(bin);
+  process.env.PATH = bin;
+  const cursor = path.join(root, "cursor-agent");
+  const primary = path.join(bin, "agent");
+  const alias = path.join(bin, "cursor-agent");
+  const codex = path.join(bin, "codex");
+  const executables = () => destinations().map(choice => choice.executable);
+  writeFileSync(cursor, "", { mode: 0o755 });
+  writeFileSync(codex, "", { mode: 0o755 });
+  symlinkSync(cursor, primary);
+  assert.deepEqual(executables(), [primary, codex, undefined]);
+  symlinkSync(cursor, alias);
+  assert.deepEqual(executables(), [primary, codex, undefined]);
+  unlinkSync(primary);
+  assert.deepEqual(executables(), [alias, codex, undefined]);
+  writeFileSync(primary, "", { mode: 0o755 });
+  assert.deepEqual(executables(), [alias, codex, undefined]);
+  unlinkSync(alias);
+  assert.deepEqual(executables(), [codex, undefined]);
+  unlinkSync(codex);
+  assert.deepEqual(destinations(), [{ label: "Show prompt for another tool" }]);
 });

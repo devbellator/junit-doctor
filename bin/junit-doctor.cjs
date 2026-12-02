@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-const { existsSync } = require("node:fs");
+const { existsSync, statSync } = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { version } = require("../package.json");
+const { version, scannerVersion } = require("../package.json");
 
-const usage = `Usage: junit-doctor [--ci] [--engines <ids>]
-Run from the Maven project directory containing pom.xml.
+const usage = `Usage: junit-doctor [directory] [--ci] [--engines <ids>]
+Scan the nearest Maven project, starting at directory or the current folder.
 
   --ci             Fail the build if the scan finds any issue
   --engines <ids>  Declare the effective JUnit engine IDs (comma-separated)
@@ -14,6 +14,7 @@ Run from the Maven project directory containing pom.xml.
 
 function main(args) {
   const options = [];
+  let directory;
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
       case "--help":
@@ -35,26 +36,40 @@ function main(args) {
         break;
       }
       default:
+        if (!args[i].startsWith("-") && directory === undefined) {
+          directory = args[i];
+          break;
+        }
         console.error(`Unknown option: ${args[i]}\n${usage}`);
         return 2;
     }
   }
 
-  if (!existsSync("pom.xml")) {
-    console.error("Run junit-doctor from the Maven project directory containing pom.xml.");
+  const start = path.resolve(directory ?? ".");
+  if (!statSync(start, { throwIfNoEntry: false })?.isDirectory()) {
+    console.error(`Directory does not exist or is not a folder: ${start}`);
     return 2;
+  }
+  let project = start;
+  while (!statSync(path.join(project, "pom.xml"), { throwIfNoEntry: false })?.isFile()) {
+    const parent = path.dirname(project);
+    if (parent === project) {
+      console.error(`No pom.xml found in ${start} or its parents. Pass the Maven project folder: junit-doctor <directory>`);
+      return 2;
+    }
+    project = parent;
   }
   const root = path.resolve(__dirname, "..");
   const artifact = "junit-doctor-maven-plugin";
-  const jar = path.join(root, "target", `${artifact}-${version}.jar`);
+  const jar = path.join(root, "lib", `${artifact}-${scannerVersion}.jar`);
   if (!existsSync(jar)) {
-    console.error("The scanner JAR is missing. From the source checkout, run mvn package first.");
+    console.error("The installed package is missing its scanner JAR. Reinstall JUnit Doctor.");
     return 1;
   }
-  const wrapper = path.resolve("mvnw");
+  const wrapper = path.join(project, "mvnw");
   const maven = existsSync(wrapper) ? wrapper : "mvn";
   function runMaven(goals) {
-    const child = spawnSync(maven, goals, { stdio: "inherit" });
+    const child = spawnSync(maven, goals, { cwd: project, stdio: "inherit" });
     if (child.error) {
       console.error(`Could not start ${maven}: ${child.error.message}`);
     }
@@ -64,7 +79,7 @@ function main(args) {
     `-Dfile=${jar}`, `-DpomFile=${path.join(root, "pom.xml")}`]);
   if (installed !== 0) return installed;
 
-  return runMaven(["test-compile", `dev.junitdoctor:${artifact}:${version}:scan`, ...options]);
+  return runMaven(["test-compile", `dev.junitdoctor:${artifact}:${scannerVersion}:scan`, ...options]);
 }
 
 process.exitCode = main(process.argv.slice(2));

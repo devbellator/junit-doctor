@@ -1,36 +1,39 @@
-# JUnit Doctor 0.1.0
+# JUnit Doctor
 
-A Maven plugin that scans a module’s Java test sources for three ways a test can appear green without checking the intended behavior. The scan uses PMD 7.30.0 and the module’s resolved test classpath. It writes compiler-style diagnostics to the terminal and a JSON report to the module’s build directory.
+Find JUnit tests that Jupiter skips, AssertJ assertions that check nothing, and exception tests that pass when no exception is thrown.
 
 ## Quick start
 
-From the directory containing your project's `pom.xml`, download and run JUnit Doctor with one command.
+Run this anywhere inside your Maven project:
 
 ```sh
-npx --yes https://github.com/devbellator/junit-doctor/releases/download/v0.1.0/junit-doctor-0.1.0.tgz
+npx devbellator/junit-doctor
 ```
 
-Requires macOS or Linux, Node.js 18+ with npm, Maven 3.9.9+ in the 3.9 series (or a compatible project wrapper), and a project-compatible JDK 17+.
+JUnit Doctor finds the nearest `pom.xml`, compiles the test sources, and prints each finding with its file and line number. Each scanned module also gets a `target/junit-doctor.json` report. The first run downloads the scanner and any missing Maven dependencies.
 
-### Install the short command
-
-Install the same release once, then use `junit-doctor` in your Maven projects.
+To scan a project from another directory, pass its path:
 
 ```sh
-npm install --global https://github.com/devbellator/junit-doctor/releases/download/v0.1.0/junit-doctor-0.1.0.tgz
-junit-doctor
+npx devbellator/junit-doctor ./backend
 ```
 
-To try it on the included fixture, run `(cd fixtures/sample && junit-doctor)` from the clone. The Jupiter-only fixture produces four findings across three rules.
+### Install once
 
-The CLI installs the bundled scanner into your configured local Maven repository, compiles the project's test sources and scans them. It uses the project's `./mvnw` when present, otherwise `mvn` on your PATH. Use a JDK compatible with the project. The first run may download Maven dependencies. Findings appear in the terminal and in each scanned module's `target/junit-doctor.json`.
+```sh
+npm install -g devbellator/junit-doctor
+```
+
+Then run `junit-doctor` inside a Maven project, or `junit-doctor ./backend` from its parent directory.
+
+Requires macOS or Linux, Git, Node.js 18+ with npm, a project-compatible JDK 17+, and Maven 3.9.9+ in the 3.9 series or a compatible Maven wrapper. npm fetches the CLI and its bundled scanner directly from this GitHub repo. The CLI installs the scanner in your local Maven repository.
 
 ### Run in CI
 
 Use `--ci` to fail on any finding.
 
 ```sh
-junit-doctor --ci
+npx --yes devbellator/junit-doctor --ci
 ```
 
 If engine selection is implicit and you know the project only runs Jupiter, declare it with `junit-doctor --engines junit-jupiter`. Use `--help` for the supported options.
@@ -71,4 +74,4 @@ The sample uses Java 17 source, Surefire 3.5.4, JUnit Jupiter/Vintage 5.12.2, JU
 
 This release performs a full test-source scan per Maven module. Git-baseline comparison and a numerical score remain outside this version.
 
-To build the distributable CLI from source, run `npm pack` from this directory. It packages the launcher, Maven plugin JAR and POM into `junit-doctor-0.1.0.tgz`.
+The CLI bundles the released scanner in `lib/`. When changing the scanner, build it with `mvn package`, copy the versioned plugin JAR from `target/` to `lib/`, and keep `scannerVersion` in `package.json` aligned with the POM. Run `npm pack` to package the CLI.

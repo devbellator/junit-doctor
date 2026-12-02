@@ -5,6 +5,7 @@ const { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync }
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { destinations } = require("../bin/handoff.cjs");
+const { reviewFinding } = require("../bin/preview.cjs");
 
 const terminal = path.resolve(__dirname, "../bin/terminal.cjs");
 function render(status, filesScanned, findings = []) {
@@ -37,6 +38,44 @@ test("distinct files determine the score and detailed output names every site", 
   assert.match(output, /Test.java:12:8/);
   assert.match(output, /Test.java:14:8/);
   assert.doesNotMatch(output, /\x1b|Enter to explore/);
+});
+
+test("the preview selects the exact call and preserves its owner, nested arguments and failure message", () => {
+  const before = "assertTrue(ready); ";
+  const call = 'Assertions.assertNotEquals(false, matches("a,b", item), () -> "keep, me")';
+  const site = { rule: "SimplifiableTestAssertion", line: 12, endLine: 12, column: before.length + 1,
+    endColumn: before.length + call.length + 1, message: "Assertion may be simplified using assertTrue" };
+  const review = reviewFinding(site, { 12: before + call + "; assertTrue(other);" });
+  assert.equal(review.source, call + ";");
+  assert.match(review.why, /Comparing it with false/);
+  assert.equal(review.suggestedFix, 'Assertions.assertTrue(matches("a,b", item), () -> "keep, me");');
+});
+
+test("a missing or incomplete source range keeps the diagnostic and guidance available", () => {
+  const site = { rule: "MissingExceptionExpectation", line: 8, column: 3, endLine: 10, endColumn: 4, message: "Exception check" };
+  for (const lines of [undefined, { 8: "  try {" }, { 8: "  try {", 9: "    run();", 10: "}" }]) {
+    const review = reviewFinding(site, lines);
+    assert.equal(review.source, undefined);
+    assert.match(review.why, /returns normally/);
+    assert.match(review.suggestedFix, /assertThrows/);
+  }
+});
+
+test("negated boolean assertions keep the original operand and message", () => {
+  const call = 'Assertions.assertFalse(!ready("a,b"), () -> "keep")';
+  const site = { rule: "SimplifiableTestAssertion", line: 1, column: 1, endLine: 1, endColumn: call.length + 1,
+    message: "Assertion may be simplified using assertTrue" };
+  const review = reviewFinding(site, { 1: call + ";" });
+  assert.equal(review.suggestedFix, 'Assertions.assertTrue(ready("a,b"), () -> "keep");');
+  assert.match(review.why, /negates/);
+});
+
+test("assertions needing test intent get guidance without a fabricated expected value", () => {
+  const site = { rule: "DiscardedAssertThat", line: 3, column: 2, endLine: 3, endColumn: 19, message: "Discarded" };
+  const review = reviewFinding(site, { 3: "\tassertThat(total);" });
+  assert.equal(review.source, "assertThat(total);");
+  assert.match(review.why, /discards it/);
+  assert.match(review.suggestedFix, /behavior this test promises/);
 });
 
 test("the chooser recognizes both Cursor CLI names and ignores unrelated agent commands", t => {

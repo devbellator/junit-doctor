@@ -20,9 +20,13 @@ JUnit Doctor finds the nearest `pom.xml` and scans the Java test sources. The fi
 
 ## Reading the report
 
-In a terminal, the scan shows progress, then a doctor face, a score per module and findings grouped by rule. Press **Enter** to explore findings, **↑/↓** to select a rule, and **Enter** again for its file, line and suggested fix. Use **↑/↓** to step through locations, **Esc** to go back and **q** to quit. A clean run exits immediately. Pipes and CI print the locations directly.
+In a terminal, the scan shows progress, a score per module and findings grouped by rule. Press **Enter** to explore, **↑/↓** to select a rule, and **Enter** to inspect a finding. You'll see the Java source at that location, why it was flagged and a suggested fix. For example, a comparison such as `assertEquals(true, cart.isEmpty());` shows `assertTrue(cart.isEmpty());` as its suggested fix. When a check needs an expected value that only the test author knows, the preview explains how to choose it.
 
-To fix one finding, open its detail screen and press **f**. **Cursor CLI** is selected by default when installed. Press **Enter** to start it in your Maven project with the fix request, or use **↑/↓** to choose another agent or IDE. **Esc** returns to the finding. On the rule list, **f** selects that rule’s findings in the highlighted module. On the scan summary, it selects all findings.
+Use **↑/↓** to step through locations and **PgUp/PgDn** to scroll a long preview. **Esc** goes back and **q** quits. A clean run exits immediately. Pipes and CI print the locations directly.
+
+Press **f** to review the fix request. From a finding this selects one location, from the rule list it selects that rule in the highlighted module, and from the summary it selects all findings. The preview shows the number you'll send. Use **←/→** to read each selected finding.
+
+**Cursor CLI** is selected by default when installed. Press **Enter** to send the findings, source excerpts and guidance to it in your Maven project. **↑/↓** chooses another tool and **Esc** goes back without sending.
 
 The chooser detects supported commands on your PATH. It recognizes Cursor CLI by its official `agent` link or the `cursor-agent` command. Codex (`codex`), Claude Code (`claude`) and VS Code Chat (`code`) also receive the fix request directly. Choose **Cursor IDE** (`cursor`) to open the Maven project with the fix request prefilled in Cursor chat. Review it and press **Send**. IntelliJ IDEA (`idea`) opens the project and prints the request to paste into chat. **Show prompt for another tool** is always available. Multi-finding requests save the selection beside the Maven report so your IDE can read it after JUnit Doctor exits.
 
@@ -60,4 +64,4 @@ The sample uses Java 17 source, Surefire 3.5.4, JUnit Jupiter/Vintage 5.12.2, JU
 
 [Recorded fixture results](verification/results.json) · [Jupiter findings with exact source locations](verification/jupiter.json) · [Original fixture](fixtures/sample/spec/example/BrokenTest.java) · [Repaired fixture](fixtures/repaired/BrokenTest.java)
 
-The CLI bundles the released scanner in `lib/`. When changing the scanner, build it with `mvn package`, copy the versioned plugin JAR from `target/` to `lib/`, and keep `scannerVersion` in `package.json` aligned with the POM. Run `npm pack` to package the CLI.
+The CLI bundles the released scanner in `lib/`. When changing the scanner, build it with `mvn clean package`, copy the versioned plugin JAR from `target/` to `lib/`, and keep `scannerVersion` in `package.json` aligned with the POM. Run `npm pack` to package the CLI.

@@ -93,6 +93,7 @@ async function main(args) {
   const snapshots = path.join(scratch, "reports");
   const log = path.join(scratch, "maven.log");
   const tty = !ci && interactive();
+  if (tty) options.push("-DjunitDoctor.previewSource=true");
   const started = Date.now();
   async function runMaven(goals, label) {
     const fd = openSync(log, "w");

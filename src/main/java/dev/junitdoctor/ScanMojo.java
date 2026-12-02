@@ -9,10 +9,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import net.sourceforge.pmd.PMDConfiguration;
 import net.sourceforge.pmd.PmdAnalysis;
 import net.sourceforge.pmd.reporting.RuleViolation;
@@ -42,6 +45,8 @@ public final class ScanMojo extends AbstractMojo {
     private File reportFile;
     @Parameter(property = "junitDoctor.consoleDirectory")
     private File consoleDirectory;
+    @Parameter(property = "junitDoctor.previewSource", defaultValue = "false")
+    private boolean previewSource;
 
     @Parameter(property = "junitDoctor.selectedFiles")
     private File selectedFiles;
@@ -49,7 +54,7 @@ public final class ScanMojo extends AbstractMojo {
     record Finding(String rule, String file, int line, int column, int endLine, int endColumn, String message) {}
     record Result(int schemaVersion, String module, int filesScanned, EnginePolicy junit4TestOnJupiter,
                   List<Finding> findings, String scope) {}
-    record ConsoleReport(String reportPath, Result result) {}
+    record ConsoleReport(String reportPath, Result result, Map<String, Map<Integer, String>> sourceLines) {}
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
@@ -59,7 +64,8 @@ public final class ScanMojo extends AbstractMojo {
             save(result);
             if (consoleDirectory != null) {
                 var file = Files.createTempFile(consoleDirectory.toPath(), "module-", ".json");
-                var report = new ConsoleReport(outputPath().toString(), result);
+                var report = new ConsoleReport(outputPath().toString(), result,
+                        previewSource ? sourceLines(result.findings) : null);
                 Files.writeString(file, new GsonBuilder().create().toJson(report));
             }
         } catch (Exception e) {
@@ -80,7 +86,7 @@ public final class ScanMojo extends AbstractMojo {
         var config = new PMDConfiguration();
         config.setIgnoreIncrementalAnalysis(true);
         config.setThreads(1);
-        config.setSourceEncoding(Charset.forName(project.getProperties().getProperty("project.build.sourceEncoding", "UTF-8")));
+        config.setSourceEncoding(sourceEncoding());
         var classpath = new ArrayList<String>();
         classpath.add(Path.of(System.getProperty("java.home"), "lib", "jrt-fs.jar").toString());
         project.getTestClasspathElements().stream().filter(p -> Files.exists(Path.of(p))).forEach(classpath::add);
@@ -139,6 +145,33 @@ public final class ScanMojo extends AbstractMojo {
         var file = Path.of(v.getFileId().getAbsolutePath()).toAbsolutePath().normalize();
         return new Finding(v.getRule().getName(), base.relativize(file).toString().replace(File.separatorChar, '/'),
                 v.getBeginLine(), v.getBeginColumn(), v.getEndLine(), v.getEndColumn(), v.getDescription());
+    }
+
+    private Charset sourceEncoding() {
+        return Charset.forName(project.getProperties().getProperty("project.build.sourceEncoding", "UTF-8"));
+    }
+
+    private Map<String, Map<Integer, String>> sourceLines(List<Finding> findings) {
+        var excerpts = new HashMap<String, Map<Integer, String>>();
+        var byFile = findings.stream().collect(Collectors.groupingBy(Finding::file));
+        for (var entry : byFile.entrySet()) {
+            List<String> lines;
+            try {
+                lines = Files.readAllLines(project.getBasedir().toPath().resolve(entry.getKey()), sourceEncoding());
+            } catch (IOException e) {
+                getLog().debug("Source preview unavailable for " + entry.getKey(), e);
+                continue;
+            }
+            var selected = new HashMap<Integer, String>();
+            for (var site : entry.getValue()) {
+                int firstLine = site.rule.equals("JUnitJupiterTestNoPrivateModifier") ? Math.max(1, site.line - 2) : site.line;
+                for (int line = firstLine; line <= site.endLine && line <= lines.size(); line++) {
+                    selected.put(line, lines.get(line - 1));
+                }
+            }
+            excerpts.put(entry.getKey(), selected);
+        }
+        return excerpts;
     }
 
     private Path outputPath() {

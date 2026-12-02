@@ -72,14 +72,15 @@ function destinations() {
 function handoff(project, groups, destination) {
   const selection = groups.map(({ module, rule, reportPath, sites }) => ({ module, rule, reportPath, sites }));
   const total = selection.reduce((sum, group) => sum + group.sites.length, 0);
+  const single = total === 1 ? JSON.stringify(selection[0]) : null;
   let diagnostics;
-  if (total === 1) {
-    diagnostics = JSON.stringify(selection[0]);
+  if (single && Buffer.byteLength(single) <= 8192) {
+    diagnostics = single;
   } else {
     const folder = mkdtempSync(path.join(path.dirname(selection[0].reportPath), "junit-doctor-fix-"));
     const manifest = path.join(folder, "selected-findings.json");
     writeFileSync(manifest, JSON.stringify(selection, null, 2), { mode: 0o600 });
-    diagnostics = "Read the " + total + " selected diagnostics from " + JSON.stringify(manifest) + ".";
+    diagnostics = "Read the " + total + " selected " + (total === 1 ? "diagnostic" : "diagnostics") + " from " + JSON.stringify(manifest) + ".";
   }
   const prompt = "Fix only the selected JUnit Doctor findings in this Maven working tree. " +
     "Locate each test relative to its Maven module. Verify the diagnostic against the current source before editing. " +

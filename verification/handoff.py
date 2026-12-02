@@ -1,13 +1,16 @@
 """Exercise the installed CLI in a terminal against a Maven project and stand-ins for the agent and IDE launchers."""
 import json
+import fcntl
 import os
 from pathlib import Path
 import pty
 import select
 import shutil
 import subprocess
+import struct
 import sys
 import tempfile
+import termios
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,15 +24,19 @@ class ExampleTest {
         assertEquals(true, "first".length() > 0);
     }
     @Test void second() {
-        assertEquals(true, "second".length() > 0);
+        assertEquals(true,
+                "second".length() > 0, "keep the message");
     }
-    @Test private void invisible() {}
+    @Test
+    private
+    void invisible() {}
 }
 """
 
 
-def interact(project, env, steps):
+def interact(project, env, steps, rows=24, columns=80):
     master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
     with subprocess.Popen([doctor], cwd=project, env=env, stdin=slave, stdout=slave, stderr=slave) as proc:
         os.close(slave)
         pending = b""
@@ -75,7 +82,10 @@ if data.startswith("{"):
     finding, = groups[0]["sites"]
     assert finding["file"] == "spec/example/ExampleTest.java" and finding["line"] == 9
     path = Path(finding["file"])
-    path.write_text(path.read_text().replace('assertEquals(true, "second"', 'assertTrue("second"'))
+    assert finding["why"].startswith("The condition already returns a boolean")
+    assert finding["source"] == 'assertEquals(true,\\n                "second".length() > 0, "keep the message");'
+    assert finding["suggestedFix"] == 'assertTrue("second".length() > 0, "keep the message");'
+    path.write_text(path.read_text().replace(finding["source"], finding["suggestedFix"]))
 else:
     manifest = json.loads(data[data.index('"'):-1])
     groups = json.loads(Path(manifest).read_text())
@@ -113,18 +123,35 @@ else:
     summary = b"f to fix all findings"
     rules = b"f fix selected rule"
     detail = b"f fix this finding"
-    picker = b"Enter open"
+    picker = b"Enter send"
     choose_first = (picker, b"\r")
-    interact(project, env, [(summary, b"f"), ("❯ Cursor CLI".encode(), None), choose_first])
-    assert sorted(len(g["sites"]) for g in json.loads(capture.read_text())) == [1, 2]
-    interact(project, env, [(summary, b"\r"), (rules, b"\x1b[B"), (rules, b"f"), choose_first])
+    first_fix = b'assertTrue("first".length() > 0);'
+    second_fix = b'assertTrue("second".length() > 0, "keep the message");'
+    interact(project, env, [(summary, b"f"), (b"private", None), (b"void invisible", None), (b"Send 3 findings", None),
+                            (picker, b"\x1b[C"), (b'assertEquals(true, "first"', None), (first_fix, None),
+                            (picker, b"\x1b"), (b"\x1b[?1049l", b"q")])
+    assert not capture.exists() and not git("status", "--porcelain")
+    interact(project, env, [(summary, b"f"), (b"Send 3 findings", None), ("❯ Cursor CLI".encode(), None), choose_first])
+    all_findings = json.loads(capture.read_text())
+    assert sorted(len(g["sites"]) for g in all_findings) == [1, 2]
+    assert all(f["source"] and f["why"] and f["suggestedFix"] for g in all_findings for f in g["sites"])
+    private, = next(g["sites"] for g in all_findings if g["rule"] == "JUnitJupiterTestNoPrivateModifier")
+    assert private["source"].strip() == "private\n    void invisible() {}" and private["sourceStartLine"] == private["line"] - 1
+    interact(project, env, [(summary, b"\r"), (rules, b"\x1b[B"), (rules, b"f"),
+                            (first_fix, None), (b"Send 2 findings", b"\x1b[C"),
+                            (second_fix, None), (b"Preview 2 of 2", b"\x1b[D"), (first_fix, None), choose_first])
     group, = json.loads(capture.read_text())
     assert group["rule"] == "SimplifiableTestAssertion" and len(group["sites"]) == 2
     interact(project, env, [(summary, b"\r"), (rules, b"\x1b[B"), (rules, b"\r"),
-                            (detail, b"\x1b[B"), (b"2 of 2", b"f"), choose_first])
+                            (b"Flagged code", None), (b'assertEquals(true, "first".length() > 0);', None),
+                            (b"Why", None), (b"Comparing it with true", None), (b"Suggested fix", None),
+                            (first_fix, None), (detail, b"\x1b[B"), (b"2 of 2", b"f"),
+                            (b'assertEquals(true,', None), (b'"second".length() > 0, "keep the message");', None),
+                            (second_fix, None), (b"Send 1 finding", None), choose_first])
     assert git("diff", "--name-only").strip() == "spec/example/ExampleTest.java"
     assert not git("diff", "--cached", "--name-only")
-    assert test.read_text() == source.replace('assertEquals(true, "second"', 'assertTrue("second"')
+    assert test.read_text() == source.replace('assertEquals(true,\n                "second".length() > 0, "keep the message");',
+                                              second_fix.decode())
     for index, name in enumerate(("codex", "claude", "code", "cursor", "idea"), start=1):
         steps = [(summary, b"f"), (picker, b"\x1b"), (b"\x1b[?1049l", b"f")]
         steps += [(picker, b"\x1b[B")] * index
@@ -149,6 +176,9 @@ else:
             assert sum(len(g["sites"]) for g in json.loads(manifest.read_text())) == 2
 
     capture.unlink()
+    interact(project, env, [(summary, b"f"), (b"PgUp/PgDn scroll", b"\x1b[6~"),
+                            (b"Suggested fix", None), (picker, b"q")], rows=12, columns=50)
+    assert not capture.exists()
     interact(project, env, [(summary, b"\r"), (rules, b"\r"), (detail, b"f"), (picker, b"\x1b"),
                             (detail, b"f"), *[(picker, b"\x1b[B")] * 6, choose_first,
                             (b"Paste this into your agent or IDE chat", None), (b"ExampleTest.java", None)])

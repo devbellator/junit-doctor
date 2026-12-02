@@ -1,5 +1,6 @@
 const { emitKeypressEvents } = require("node:readline");
 const { stripVTControlCharacters } = require("node:util");
+const { reviewFinding } = require("./preview.cjs");
 
 const rules = {
   JUnit4TestOnJupiter: ["JUnit 4 test missed by Jupiter", "Test discovery", "error"],
@@ -38,10 +39,10 @@ function groupFindings(findings) {
 }
 const location = f => clean(f.file) + ":" + f.line + ":" + f.column;
 
-function renderReport({ result, reportPath }, detailed) {
+function renderReport({ result, reportPath, sourceLines }, detailed) {
   const { module, findings, filesScanned, junit4TestOnJupiter: engine } = result;
   const partial = engine.status === "skipped";
-  const groups = groupFindings(findings);
+  const groups = groupFindings(detailed ? findings : findings.map(site => reviewFinding(site, sourceLines?.[site.file])));
   const scope = result.scope === "files" ? " · changed files" : "";
   console.log("\n" + color(1, "JUnit Doctor") + " — " + clean(module) + scope);
   if (!filesScanned) {
@@ -79,18 +80,56 @@ function renderReport({ result, reportPath }, detailed) {
   return groups.map(g => ({ ...g, module: clean(module), reportPath }));
 }
 
+function previewRows(group, finding) {
+  const code = finding.source?.split("\n");
+  const width = String(finding.endLine).length;
+  const frame = code ? code.map((line, i) => String((finding.sourceStartLine ?? finding.line) + i).padStart(width) + " │ " + clean(line))
+    : ["Source unavailable for this scan."];
+  return [group.title, group.module + " · " + clean(group.rule), location(finding), "",
+    "Flagged code", ...frame, "", "Why", clean(finding.why), "", "Suggested fix",
+    ...finding.suggestedFix.split("\n").map(line => clean(line))];
+}
+
+function wrapLine(line, width) {
+  if (line.length <= width) return [line];
+  const chars = Array.from(line);
+  const rows = [];
+  for (let start = 0; start < chars.length;) {
+    let end = Math.min(start + width, chars.length);
+    if (end < chars.length) {
+      const gap = chars.slice(start, end + 1).lastIndexOf(" ");
+      if (gap > 0) end = start + gap;
+    }
+    rows.push(chars.slice(start, end).join(""));
+    start = end + (chars[end] === " " ? 1 : 0);
+  }
+  return rows;
+}
+
 async function browse(groups, destinations) {
   const input = process.stdin, out = process.stdout;
   let index = 0, site = null, inBrowser = false;
-  let destinationIndex = null;
+  let request = null, offset = 0, pageSize = 1;
   const summaryKeys = "Enter to explore findings · f to fix all findings · q to quit";
+  function showPreview(group, finding, footer) {
+    const width = out.columns || 80;
+    const body = previewRows(group, finding).flatMap(line => wrapLine(line, width));
+    const keys = footer.flatMap(line => wrapLine(line, width));
+    pageSize = Math.max(1, (out.rows || 24) - keys.length - 1);
+    if (body.length > pageSize) {
+      keys.unshift("PgUp/PgDn scroll");
+      pageSize = Math.max(1, pageSize - 1);
+    }
+    offset = Math.max(0, Math.min(offset, body.length - pageSize));
+    out.write("\x1b[H\x1b[2J" + [...body.slice(offset, offset + pageSize), "", ...keys.map(line => color(36, line))].join("\n"));
+  }
   function paint() {
-    if (destinationIndex !== null) {
-      const rows = [color(1, "Fix with…"), ""];
-      destinations.forEach((item, i) => rows.push((i === destinationIndex ? color(36, "❯ ") : "  ") + item.label));
-      rows.push("", "↑/↓ select   Enter open   Esc back");
-      out.write("\x1b[H\x1b[2J" + rows.join("\n"));
-      return;
+    if (request) {
+      const { group, finding } = request.sites[request.index];
+      const total = request.sites.length;
+      const scope = "Send " + count(total, "finding") + (total > 1 ? " · Preview " + (request.index + 1) + " of " + total + " · ←/→ review" : "");
+      return showPreview(group, finding, [scope, "Fix with  ❯ " + destinations[request.destination].label,
+        "↑/↓ tool   Enter send   Esc back"]);
     }
     if (!inBrowser) return;
     const g = groups[index];
@@ -102,9 +141,8 @@ async function browse(groups, destinations) {
         (first + i === index ? color(36, "❯ ") : "  ") + item.title + " × " + item.sites.length + " · " + item.module));
       rows.push("", "↑/↓ select   Enter details   f fix selected rule   q quit");
     } else {
-      const f = g.sites[site];
-      rows.push(g.title, g.module + " · " + g.rule, "", location(f), clean(f.message), "",
-        (site + 1) + " of " + g.sites.length, "↑/↓ location   f fix this finding   Esc back   q quit");
+      return showPreview(g, g.sites[site], [(site + 1) + " of " + g.sites.length,
+        "↑/↓ location   f fix this finding   Esc back   q quit"]);
     }
     out.write("\x1b[H\x1b[2J" + rows.join("\n"));
   }
@@ -118,32 +156,42 @@ async function browse(groups, destinations) {
       process.off("SIGHUP", hup);
       input.setRawMode(Boolean(wasRaw));
       input.pause();
-      if (inBrowser || destinationIndex !== null) out.write("\x1b[?25h\x1b[?1049l");
+      if (inBrowser || request) out.write("\x1b[?25h\x1b[?1049l");
       resolve(code);
     }
     const end = () => finish(0), term = () => finish(143), hup = () => finish(129);
     function keypress(_, key = {}) {
       if (key.ctrl && key.name === "c") return finish(130);
       if (key.name === "q" || (key.ctrl && key.name === "d")) return finish(0);
-      if (destinationIndex !== null) {
+      if ((request || site !== null) && (key.name === "pageup" || key.name === "pagedown")) {
+        offset += key.name === "pageup" ? -pageSize : pageSize;
+        return paint();
+      }
+      if (request) {
         if (key.name === "return") {
-          const g = groups[index];
-          const selected = !inBrowser ? groups : site === null ? [g] : [{ ...g, sites: [g.sites[site]] }];
-          return finish({ groups: selected, destination: destinations[destinationIndex] });
+          return finish({ groups: request.groups, destination: destinations[request.destination] });
         }
         if (key.name === "escape") {
-          destinationIndex = null;
+          request = null;
+          offset = 0;
           if (!inBrowser) out.write("\x1b[?25h\x1b[?1049l");
         } else if (key.name === "down") {
-          destinationIndex = Math.min(destinations.length - 1, destinationIndex + 1);
+          request.destination = Math.min(destinations.length - 1, request.destination + 1);
         } else if (key.name === "up") {
-          destinationIndex = Math.max(0, destinationIndex - 1);
+          request.destination = Math.max(0, request.destination - 1);
+        } else if (key.name === "left" || key.name === "right") {
+          request.index = Math.max(0, Math.min(request.sites.length - 1, request.index + (key.name === "right" ? 1 : -1)));
+          offset = 0;
         }
         return paint();
       }
       if (key.name === "f" && !key.ctrl && !key.meta) {
         if (!inBrowser) out.write("\x1b[?1049h\x1b[?25l");
-        destinationIndex = 0;
+        const group = groups[index];
+        const selected = !inBrowser ? groups : site === null ? [group] : [{ ...group, sites: [group.sites[site]] }];
+        const sites = selected.flatMap(group => group.sites.map(finding => ({ group, finding })));
+        request = { groups: selected, sites, index: 0, destination: 0 };
+        offset = 0;
         return paint();
       }
       if (!inBrowser) {
@@ -154,12 +202,16 @@ async function browse(groups, destinations) {
       } else if (key.name === "escape") {
         if (site === null) return finish(0);
         site = null;
+        offset = 0;
       } else if (key.name === "return" && site === null) {
         site = 0;
       } else {
         const step = key.name === "down" ? 1 : key.name === "up" ? -1 : 0;
         if (site === null) index = Math.max(0, Math.min(groups.length - 1, index + step));
-        else site = Math.max(0, Math.min(groups[index].sites.length - 1, site + step));
+        else if (step) {
+          site = Math.max(0, Math.min(groups[index].sites.length - 1, site + step));
+          offset = 0;
+        }
       }
       paint();
     }

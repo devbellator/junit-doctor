@@ -8,7 +8,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
-GOAL = "dev.junitdoctor:junit-doctor-maven-plugin:0.2.0:scan"
+SCANNER_VERSION = json.loads((ROOT / "package.json").read_text())["scannerVersion"]
+GOAL = f"dev.junitdoctor:junit-doctor-maven-plugin:{SCANNER_VERSION}:scan"
 BROKEN = "spec/example/BrokenTest.java"
 EXPECTED = [
     ("JUnit4TestOnJupiter", 8),
@@ -112,6 +113,34 @@ def main():
         ], str(scoped))
         require(not (broader / "target/junit-doctor.json").exists(), "Scoped scan replaced full report")
         results.append(dict(case="changed-files", findings=len(scoped["findings"]), files=1))
+
+        reactor = Path(tmp) / "reactor"
+        reactor.mkdir()
+        snapshots = reactor / "console"
+        snapshots.mkdir()
+        (reactor / "pom.xml").write_text("""<project><modelVersion>4.0.0</modelVersion>
+          <groupId>fixture</groupId><artifactId>parent</artifactId><version>1</version><packaging>pom</packaging>
+          <modules><module>left</module><module>right</module></modules></project>""")
+        for module in ("left", "right"):
+            directory = fixture("reactor/" + module)
+            pom = directory / "pom.xml"
+            pom.write_text(pom.read_text().replace("<artifactId>sample", "<artifactId>" + module)
+                           .replace(">UTF-8<", ">ISO-8859-1<")
+                           .replace("<testSourceDirectory>", "<directory>../build/" + module + "</directory><testSourceDirectory>"))
+            test = directory / BROKEN
+            test.write_text(test.read_text().replace("assertThat(2 + 2);", f'assertThat("café {module}");'),
+                            encoding="iso-8859-1")
+        run("module-previews", reactor, ["test-compile", GOAL, "-DjunitDoctor.previewSource=true",
+                                          f"-DjunitDoctor.consoleDirectory={snapshots}"])
+        reports = [json.loads(path.read_text()) for path in snapshots.glob("*.json")]
+        for module in ("left", "right"):
+            console, = [r for r in reports if r["result"]["module"] == "dev.junitdoctor.fixtures:" + module]
+            require(console["sourceLines"][BROKEN]["13"].strip() == f'assertThat("café {module}");', str(console))
+            require(len(console["sourceLines"][BROKEN]) == 12, "Snapshot must contain just the reported lines")
+            report = Path(console["reportPath"])
+            require(report.resolve().parent == (reactor / "build" / module).resolve(), str(report))
+            require(json.loads(report.read_text()) == console["result"], "Saved report changed with source previews")
+        results.append(dict(case="module-previews", modules=2, encoding="ISO-8859-1"))
 
         implicit_clean = fixture("implicit-clean")
         (implicit_clean / BROKEN).unlink()

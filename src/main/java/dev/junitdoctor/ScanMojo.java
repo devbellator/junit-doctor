@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Comparator;
 import java.util.List;
 import net.sourceforge.pmd.PMDConfiguration;
@@ -41,9 +43,12 @@ public final class ScanMojo extends AbstractMojo {
     @Parameter(property = "junitDoctor.consoleDirectory")
     private File consoleDirectory;
 
+    @Parameter(property = "junitDoctor.selectedFiles")
+    private File selectedFiles;
+
     record Finding(String rule, String file, int line, int column, int endLine, int endColumn, String message) {}
     record Result(int schemaVersion, String module, int filesScanned, EnginePolicy junit4TestOnJupiter,
-                  List<Finding> findings) {}
+                  List<Finding> findings, String scope) {}
     record ConsoleReport(String reportPath, Result result) {}
 
     @Override
@@ -54,7 +59,7 @@ public final class ScanMojo extends AbstractMojo {
             save(result);
             if (consoleDirectory != null) {
                 var file = Files.createTempFile(consoleDirectory.toPath(), "module-", ".json");
-                var report = new ConsoleReport(reportFile.getAbsolutePath(), result);
+                var report = new ConsoleReport(outputPath().toString(), result);
                 Files.writeString(file, new GsonBuilder().create().toJson(report));
             }
         } catch (Exception e) {
@@ -65,7 +70,7 @@ public final class ScanMojo extends AbstractMojo {
             getLog().warn(f.file + ":" + f.line + ":" + f.column + " [" + f.rule + "] " + f.message);
         }
         getLog().info("JUnit Doctor scanned " + result.filesScanned + " file(s), found " + result.findings.size()
-                + " issue(s). Report: " + reportFile);
+                + " issue(s). Report: " + outputPath());
         if (failOnFindings && !result.findings.isEmpty()) {
             throw new MojoFailureException("JUnit Doctor found " + result.findings.size() + " issue(s)");
         }
@@ -84,13 +89,25 @@ public final class ScanMojo extends AbstractMojo {
         try (var analysis = PmdAnalysis.create(config)) {
             var loader = analysis.newRuleSetLoader().loadResourcesWith(getClass().getClassLoader());
             analysis.addRuleSet(loader.loadFromResource("junit-doctor.xml"));
-            if ("enabled".equals(policy.status())) {
+            if (!"not-applicable".equals(policy.status())) {
                 analysis.addRuleSet(loader.loadFromResource("junit-doctor-engine.xml"));
+            }
+            Set<Path> selected = new HashSet<>();
+            if (selectedFiles != null) {
+                for (String name : Files.readString(selectedFiles.toPath()).split("\u0000")) {
+                    if (!name.isEmpty() && Files.isRegularFile(Path.of(name))) selected.add(Path.of(name).toRealPath());
+                }
             }
             for (String root : project.getTestCompileSourceRoots()) {
                 Path dir = Path.of(root);
-                if (Files.isDirectory(dir)) {
+                if (!Files.isDirectory(dir)) continue;
+                if (selectedFiles == null) {
                     analysis.files().addDirectory(dir);
+                } else {
+                    Path absolute = dir.toRealPath();
+                    for (Path file : selected) {
+                        if (file.startsWith(absolute)) analysis.files().addFile(file);
+                    }
                 }
             }
             int files = analysis.files().getCollectedFiles().size();
@@ -105,7 +122,15 @@ public final class ScanMojo extends AbstractMojo {
             var findings = report.getViolations().stream().map(this::finding)
                     .sorted(Comparator.comparing(Finding::file).thenComparingInt(Finding::line)
                             .thenComparingInt(Finding::column).thenComparing(Finding::rule)).toList();
-            return new Result(1, project.getGroupId() + ":" + project.getArtifactId(), files, policy, findings);
+            if ("skipped".equals(policy.status()) && files > 0) {
+                if (findings.stream().noneMatch(f -> f.rule.equals("JUnit4TestOnJupiter"))) {
+                    policy = new EnginePolicy("not-applicable", "No JUnit 4-only test annotations found in scanned files");
+                } else {
+                    findings = findings.stream().filter(f -> !f.rule.equals("JUnit4TestOnJupiter")).toList();
+                }
+            }
+            return new Result(1, project.getGroupId() + ":" + project.getArtifactId(), files, policy,
+                    findings, selectedFiles == null ? "full" : "files");
         }
     }
 
@@ -116,8 +141,13 @@ public final class ScanMojo extends AbstractMojo {
                 v.getBeginLine(), v.getBeginColumn(), v.getEndLine(), v.getEndColumn(), v.getDescription());
     }
 
-    private void save(Result result) throws IOException {
+    private Path outputPath() {
         var path = reportFile.toPath().toAbsolutePath();
+        return selectedFiles == null ? path : path.resolveSibling("junit-doctor-files.json");
+    }
+
+    private void save(Result result) throws IOException {
+        var path = outputPath();
         Files.createDirectories(path.getParent());
         var temp = Files.createTempFile(path.getParent(), "junit-doctor-", ".tmp");
         try {

@@ -34,5 +34,6 @@
       "endColumn": 10,
       "message": "The test passes if this call returns normally. Wrap the call in assertThrows and assert on the returned exception."
     }
-  ]
+  ],
+  "scope": "full"
 }

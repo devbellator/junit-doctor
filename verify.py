@@ -8,7 +8,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
-GOAL = "dev.junitdoctor:junit-doctor-maven-plugin:0.1.2:scan"
+GOAL = "dev.junitdoctor:junit-doctor-maven-plugin:0.2.0:scan"
 BROKEN = "spec/example/BrokenTest.java"
 EXPECTED = [
     ("JUnit4TestOnJupiter", 8),
@@ -97,6 +97,27 @@ def main():
         require(failures == {"passesOnNormalReturn", "passesOnNormalReturnWithAssertJ"}, str(failures))
         require("legacyOnly" in {case.get("name") for case in suite.iter("testcase")}, "Migrated test discovery")
         results.append(dict(case="repaired", scanExit=0, findings=0, surefireExit=1, failingTests=sorted(failures)))
+
+        broader = fixture("broader")
+        new_file = "spec/example/AssertionDiagnosticsTest.java"
+        shutil.copyfile(ROOT / "fixtures/AssertionDiagnosticsTest.java", broader / new_file)
+        manifest = broader / "selected"
+        manifest.write_text(str(broader / new_file))
+        run("changed-files", broader, ["test-compile", GOAL, f"-DjunitDoctor.selectedFiles={manifest}"])
+        scoped = json.loads((broader / "target/junit-doctor-files.json").read_text())
+        require(scoped["scope"] == "files" and scoped["filesScanned"] == 1, str(scoped))
+        require([(f["file"], f["rule"], f["line"]) for f in scoped["findings"]] == [
+            (new_file, "JUnitJupiterTestNoPrivateModifier", 8),
+            (new_file, "SimplifiableTestAssertion", 9),
+        ], str(scoped))
+        require(not (broader / "target/junit-doctor.json").exists(), "Scoped scan replaced full report")
+        results.append(dict(case="changed-files", findings=len(scoped["findings"]), files=1))
+
+        implicit_clean = fixture("implicit-clean")
+        (implicit_clean / BROKEN).unlink()
+        valid = implicit_clean / "spec/example/ValidTest.java"
+        valid.write_text(valid.read_text().replace("@org.junit.Test", ""))
+        check("implicit-clean", implicit_clean, ["-Pimplicit"], [], "not-applicable", files=1)
 
         invalid = fixture("malformed")
         (invalid / BROKEN).write_text("package example; class {")

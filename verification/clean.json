@@ -6,5 +6,6 @@
     "status": "enabled",
     "reason": "Surefire includeJUnit5Engines selects Jupiter alone"
   },
-  "findings": []
+  "findings": [],
+  "scope": "full"
 }

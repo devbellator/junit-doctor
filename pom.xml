@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.junitdoctor</groupId>
   <artifactId>junit-doctor-maven-plugin</artifactId>
-  <version>0.1.2</version>
+  <version>0.2.0</version>
   <packaging>maven-plugin</packaging>
   <name>JUnit Doctor</name>
   <properties>

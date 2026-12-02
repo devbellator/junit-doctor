@@ -11,4 +11,7 @@
     <description>A terminal try/catch checks the exception only when it is thrown.</description>
     <priority>2</priority>
   </rule>
+  <rule ref="category/java/errorprone.xml/JUnitJupiterTestNoPrivateModifier"
+        message="Remove the private modifier so Jupiter can discover this test."/>
+  <rule ref="category/java/bestpractices.xml/SimplifiableTestAssertion"/>
 </ruleset>

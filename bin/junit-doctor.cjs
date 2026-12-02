@@ -1,52 +1,28 @@
 #!/usr/bin/env node
-const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } = require("node:fs");
+const { closeSync, existsSync, openSync, mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const { version, scannerVersion } = require("../package.json");
 
-const usage = `Usage: junit-doctor [directory] [--ci] [--engines <ids>]
+const usage = `Usage: junit-doctor [directory] [options]
 Scan the nearest Maven project, starting at directory or the current folder.
 
+  --scope files    Scan changed Java test files since the Git merge base
+  --base <ref>     Compare against this branch or commit in Git file scope
+  --include-untracked  Include untracked Java test files in Git file scope
   --ci             Fail the build if the scan finds any issue
   --engines <ids>  Declare the effective JUnit engine IDs (comma-separated)
   --version        Print the JUnit Doctor version
   --help           Show this help`;
 
-const checks = [
-  ["JUnit4TestOnJupiter", "JUnit 4 tests skipped by Jupiter"],
-  ["DiscardedAssertThat", "AssertJ assertions with no check"],
-  ["MissingExceptionExpectation", "Exception tests that can pass without throwing"],
-];
+const { selectedFiles } = require("./git-files.cjs");
+const { browse, count, interactive, renderReport, startProgress } = require("./terminal.cjs");
 
-function printReport({ result, reportPath }) {
-  const { module, filesScanned, findings, junit4TestOnJupiter: engine } = result;
-  const affected = new Set(findings.map(f => f.file)).size;
-  const scope = engine.status === "enabled" ? "3/3 checks ran" : "2/3 checks ran";
-  const score = filesScanned ? `${Math.floor(100 * (filesScanned - affected) / filesScanned)}/100` : "N/A";
-  console.log(`\nJUnit Doctor · ${module}`);
-  console.log(`Score ${score}   |   ${scope}   |   Files scanned: ${filesScanned}   |   Findings: ${findings.length}`);
-  if (!filesScanned) {
-    console.log("No Java test files to score.");
-  }
-  for (const [rule, label] of checks) {
-    if (rule === "JUnit4TestOnJupiter" && engine.status !== "enabled") {
-      console.log(`  ${label}: ${engine.status.replace("-", " ")} — ${engine.reason}`);
-      continue;
-    }
-    const matches = findings.filter(f => f.rule === rule);
-    console.log(`  ${label}: ${matches.length}`);
-    for (const f of matches) {
-      console.log(`    ${f.file}:${f.line}:${f.column}  ${f.message}`);
-    }
-  }
-  console.log(`Report: ${reportPath}`);
-}
-
-function main(args) {
+async function main(args) {
   const options = [];
   let directory;
-  let ci = false;
+  let ci = false, scope = "full", base, untracked = false;
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
       case "--help":
@@ -57,6 +33,17 @@ function main(args) {
         return 0;
       case "--ci":
         ci = true;
+        break;
+      case "--scope":
+        scope = args[++i];
+        if (!["full", "files"].includes(scope)) throw new Error("--scope expects full or files");
+        break;
+      case "--base":
+        base = args[++i];
+        if (!base || base.startsWith("-")) throw new Error("--base requires a Git ref");
+        break;
+      case "--include-untracked":
+        untracked = true;
         break;
       case "--engines": {
         const ids = args[++i];
@@ -77,6 +64,7 @@ function main(args) {
     }
   }
 
+  if ((base || untracked) && scope !== "files") throw new Error("--base and --include-untracked require --scope files");
   const start = path.resolve(directory ?? ".");
   if (!statSync(start, { throwIfNoEntry: false })?.isDirectory()) {
     console.error(`Directory does not exist or is not a folder: ${start}`);
@@ -100,34 +88,59 @@ function main(args) {
   }
   const wrapper = path.join(project, "mvnw");
   const maven = existsSync(wrapper) ? wrapper : "mvn";
-  function runMaven(goals) {
-    const child = spawnSync(maven, goals, { cwd: project, stdio: "inherit" });
-    if (child.error) {
-      console.error(`Could not start ${maven}: ${child.error.message}`);
-    }
-    return child.status ?? 1;
-  }
-  console.log(`Scanning Maven project in ${project}…`);
-  const installed = runMaven(["-N", "-q", "org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file",
-    `-Dfile=${jar}`, `-DpomFile=${path.join(root, "pom.xml")}`]);
-  if (installed !== 0) return installed;
-
   const scratch = mkdtempSync(path.join(tmpdir(), "junit-doctor-"));
-  try {
-    const status = runMaven(["-q", "test-compile", `dev.junitdoctor:${artifact}:${scannerVersion}:scan`,
-      `-DjunitDoctor.consoleDirectory=${scratch}`, ...options]);
-    if (status !== 0) return status;
-    const reports = readdirSync(scratch).map(name => JSON.parse(readFileSync(path.join(scratch, name), "utf8")));
-    if (!reports.length) {
-      console.error("Maven completed without producing a JUnit Doctor report.");
-      return 1;
+  const snapshots = path.join(scratch, "reports");
+  const log = path.join(scratch, "maven.log");
+  const tty = !ci && interactive();
+  const started = Date.now();
+  async function runMaven(goals, label) {
+    const fd = openSync(log, "w");
+    const stop = startProgress(label, tty);
+    try {
+      const status = await new Promise((resolve, reject) => {
+        const child = spawn(maven, goals, { cwd: project, stdio: ["ignore", fd, fd] });
+        child.once("error", reject);
+        child.once("close", (code, signal) => resolve(code ?? (signal === "SIGINT" ? 130 : 1)));
+      });
+      if (status) process.stderr.write(readFileSync(log));
+      return status;
+    } finally {
+      stop();
+      closeSync(fd);
     }
+  }
+  try {
+    let description = "Java test files";
+    if (scope === "files") {
+      const selection = selectedFiles(project, base, untracked);
+      description = "changed Java test files";
+      const fileList = path.join(scratch, "files");
+      writeFileSync(fileList, selection.files.join("\0"));
+      options.push("-DjunitDoctor.selectedFiles=" + fileList);
+      console.log("Comparing working tree with " + selection.base);
+    }
+    mkdirSync(snapshots);
+    const installed = await runMaven(["-N", "-q", "org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file",
+      `-Dfile=${jar}`, `-DpomFile=${path.join(root, "pom.xml")}`], "Preparing JUnit Doctor");
+    if (installed !== 0) return installed;
+    const status = await runMaven(["-q", "test-compile", `dev.junitdoctor:${artifact}:${scannerVersion}:scan`,
+      `-DjunitDoctor.consoleDirectory=${snapshots}`, ...options], "Checking " + description);
+    if (status !== 0) return status;
+    const reports = readdirSync(snapshots).map(name => JSON.parse(readFileSync(path.join(snapshots, name), "utf8")));
+    if (!reports.length) throw new Error("Maven completed without producing a JUnit Doctor report.");
     reports.sort((a, b) => a.result.module.localeCompare(b.result.module));
-    reports.forEach(printReport);
-    return ci && reports.some(report => report.result.findings.length > 0) ? 1 : 0;
+    const total = reports.reduce((n, r) => n + r.result.filesScanned, 0);
+    console.log("✔ Scanned " + count(total, scope === "files" ? "changed Java test file" : "Java test file") +
+      " in " + ((Date.now() - started) / 1000).toFixed(1) + "s");
+    const groups = reports.flatMap(report => renderReport(report, !tty));
+    if (groups.length && tty) return await browse(groups);
+    return ci && groups.length ? 1 : 0;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+main(process.argv.slice(2)).then(code => { process.exitCode = code; }).catch(error => {
+  console.error("JUnit Doctor: " + error.message);
+  process.exitCode = 1;
+});

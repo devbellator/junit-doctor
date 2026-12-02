@@ -1,6 +1,6 @@
 # JUnit Doctor
 
-Find JUnit tests that Jupiter skips, AssertJ assertions that check nothing, and exception tests that pass when no exception is thrown.
+Scan a Maven project for missed JUnit tests, ineffective assertions and opportunities for clearer failure messages.
 
 ## Quick start
 
@@ -20,9 +20,11 @@ JUnit Doctor finds the nearest `pom.xml` and scans the Java test sources. The fi
 
 ## Reading the report
 
-Each Maven module gets a score and a count for each check. Findings include the file, line, and suggested fix. The score is the percentage of scanned files with zero findings from the checks that ran, rounded down. Multiple findings in one file count as one affected file. A module with no Java test files shows `N/A`.
+In a terminal, the scan shows progress, then a doctor face, a score per module and findings grouped by rule. Press **Enter** to explore findings, **↑/↓** to select a rule, and **Enter** again for its file, line and suggested fix. Use **↑/↓** to step through locations, **Esc** to go back and **q** to quit. A clean run exits immediately. Pipes and CI print the locations directly.
 
-When the scanner cannot determine whether Jupiter is the only engine, it marks the engine check as skipped and shows why. Read the number of checks alongside the score. The full machine-readable diagnostics are in each module's build directory, normally `target/junit-doctor.json`.
+File health is the percentage of scanned Java test files with zero findings, rounded down. Each affected file counts once. An empty scope has no score. If a JUnit 4-only test is present and the scanner cannot establish the runner configuration, the report shows a partial scan and withholds the score. Warnings about clearer assertions can occur in passing tests.
+
+A normal run scans all configured test roots and saves each module's diagnostics to its build directory, normally `target/junit-doctor.json`. To review changed test files, use `junit-doctor --scope files --base main`. This checks the working-tree contents of files changed since the merge base with `main`, including staged and unstaged edits. It reports every finding in those files, including pre-existing ones. Add `--include-untracked` to include new, untracked files. A scoped run writes `target/junit-doctor-files.json` separately. Use `--ci` to return a failing exit code for findings.
 
 ## Checks
 
@@ -31,10 +33,12 @@ When the scanner cannot determine whether Jupiter is the only engine, it marks t
 | `JUnit4TestOnJupiter` | A method has `org.junit.Test`, lacks a direct or composed Jupiter test annotation, and the engine selection is known to be Jupiter alone. | Migrate the test to Jupiter, including any JUnit 4 expected-exception or lifecycle semantics, or run the intended Vintage engine. |
 | `DiscardedAssertThat` | A standalone expression statement resolves to an AssertJ core `assertThat` call. Assigned results, chained assertions, unrelated helpers and the delegating `AssertProvider` overload are accepted. | Chain the assertion that expresses the expected result. |
 | `MissingExceptionExpectation` | A Jupiter test ends with a single-operation try block and a single catch that directly asserts on the caught variable using JUnit or a recognized AssertJ assertion. The normal return path reaches the end of the test. | Use `assertThrows(Expected.class, operation)` and inspect the returned exception. |
+| `JUnitJupiterTestNoPrivateModifier` | PMD identifies a private Jupiter test declaration. | Remove the private modifier so Jupiter can discover it. |
+| `SimplifiableTestAssertion` | PMD recognizes a JUnit assertion with a more specific equivalent. | Use the suggested assertion to improve failure diagnostics. |
 
 The scanner reads Maven’s configured test compile roots, including nonstandard directories. It scans test helpers as well as discoverable test classes. The exception rule recognizes a deliberately narrow pattern. Multi-statement operations, arbitrary assertion wrappers, nested control flow and try-with-resources need separate analysis. PMD line suppression works with `// NOPMD` on the reported line.
 
-The engine check reads the default Surefire test execution’s engine include list when a Jupiter engine is resolved. Mixed selections make this check inapplicable. Implicit engine discovery, exclusion filters and custom provider/execution configurations can leave it skipped. For builds where you know the effective engine IDs, declare them with the CLI’s `--engines` flag. This declares the runner selection to the doctor without changing Surefire. The other rules always run.
+The engine check reads the default Surefire test execution’s engine include list when a Jupiter engine is resolved. Mixed selections make this check inapplicable. Implicit engine discovery, exclusion filters and custom provider/execution configurations can leave it skipped. For builds where you know the effective engine IDs, declare them with the CLI’s `--engines` flag. This declares the runner selection to the doctor without changing Surefire. With implicit discovery, the scanner first looks for JUnit 4-only test annotations. If it finds none, the engine check is inapplicable. The other rules always run.
 
 ## Reproduce the verification
 
@@ -42,6 +46,7 @@ From this directory, run the integration suite with Python 3 and Maven available
 
 ```sh
 python3 verify.py
+node --test verification/terminal.test.cjs
 ```
 
 The sample uses Java 17 source, Surefire 3.5.4, JUnit Jupiter/Vintage 5.12.2, JUnit 4.13.2 and AssertJ 3.27.3. The captured run used Maven 3.9.16 and JDK 26.0.2. The fixture uses a custom `spec/` test source root. The optional `--local-repo PATH` and `--offline` flags support an isolated, prewarmed Maven repository. New evidence is written to `target/verification/` by default.

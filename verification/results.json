@@ -123,6 +123,27 @@
     ]
   },
   {
+    "case": "changed-files",
+    "findings": 2,
+    "files": 1
+  },
+  {
+    "case": "implicit-clean",
+    "mavenExit": 0,
+    "findings": 0,
+    "engineCheck": "not-applicable",
+    "surefireTests": [
+      "alsoRunsOnJupiter",
+      "assertProviderPerformsCheck",
+      "bothPathsAssert",
+      "explicitExpectation",
+      "explicitFailure",
+      "fluentAndAssignedAssertions",
+      "suppressed",
+      "unrelatedHelper"
+    ]
+  },
+  {
     "case": "malformed",
     "mavenExit": 1,
     "scanError": true

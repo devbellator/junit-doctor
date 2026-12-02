@@ -8,7 +8,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
-GOAL = "dev.junitdoctor:junit-doctor-maven-plugin:0.1.0:scan"
+GOAL = "dev.junitdoctor:junit-doctor-maven-plugin:0.1.2:scan"
 BROKEN = "spec/example/BrokenTest.java"
 EXPECTED = [
     ("JUnit4TestOnJupiter", 8),

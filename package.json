@@ -1,7 +1,7 @@
 {
   "name": "junit-doctor",
-  "version": "0.1.1",
-  "scannerVersion": "0.1.0",
+  "version": "0.1.2",
+  "scannerVersion": "0.1.2",
   "description": "Check a Maven project's JUnit tests for ineffective assertions and tests missed by Jupiter.",
   "repository": { "type": "git", "url": "git+https://github.com/devbellator/junit-doctor.git" },
   "bin": {

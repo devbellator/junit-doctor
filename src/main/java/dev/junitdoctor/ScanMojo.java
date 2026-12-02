@@ -38,10 +38,13 @@ public final class ScanMojo extends AbstractMojo {
     private boolean failOnFindings;
     @Parameter(defaultValue = "${project.build.directory}/junit-doctor.json", required = true)
     private File reportFile;
+    @Parameter(property = "junitDoctor.consoleDirectory")
+    private File consoleDirectory;
 
     record Finding(String rule, String file, int line, int column, int endLine, int endColumn, String message) {}
     record Result(int schemaVersion, String module, int filesScanned, EnginePolicy junit4TestOnJupiter,
                   List<Finding> findings) {}
+    record ConsoleReport(String reportPath, Result result) {}
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
@@ -49,6 +52,11 @@ public final class ScanMojo extends AbstractMojo {
         try {
             result = scan();
             save(result);
+            if (consoleDirectory != null) {
+                var file = Files.createTempFile(consoleDirectory.toPath(), "module-", ".json");
+                var report = new ConsoleReport(reportFile.getAbsolutePath(), result);
+                Files.writeString(file, new GsonBuilder().create().toJson(report));
+            }
         } catch (Exception e) {
             throw new MojoExecutionException("JUnit Doctor scan failed: " + e.getMessage(), e);
         }

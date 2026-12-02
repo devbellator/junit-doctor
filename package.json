@@ -1,0 +1,19 @@
+{
+  "name": "junit-doctor",
+  "version": "0.1.0",
+  "description": "Check a Maven project's JUnit tests for ineffective assertions and tests missed by Jupiter.",
+  "repository": { "type": "git", "url": "git+https://github.com/devbellator/junit-doctor.git" },
+  "bin": {
+    "junit-doctor": "bin/junit-doctor.cjs"
+  },
+  "files": [
+    "bin/junit-doctor.cjs",
+    "pom.xml",
+    "target/junit-doctor-maven-plugin-0.1.0.jar"
+  ],
+  "os": ["darwin", "linux"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "prepack": "mvn -B -ntp package"
+  }
+}

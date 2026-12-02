@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "module": "dev.junitdoctor.fixtures:sample",
+  "filesScanned": 1,
+  "junit4TestOnJupiter": {
+    "status": "enabled",
+    "reason": "Surefire includeJUnit5Engines selects Jupiter alone"
+  },
+  "findings": []
+}

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "module": "dev.junitdoctor.fixtures:sample",
+  "filesScanned": 2,
+  "junit4TestOnJupiter": {
+    "status": "enabled",
+    "reason": "Surefire includeJUnit5Engines selects Jupiter alone"
+  },
+  "findings": [
+    {
+      "rule": "JUnit4TestOnJupiter",
+      "file": "spec/example/BrokenTest.java",
+      "line": 8,
+      "column": 5,
+      "endLine": 8,
+      "endColumn": 20,
+      "message": "This JUnit 4 test annotation is ignored by Jupiter. Migrate the test to Jupiter or enable the Vintage engine."
+    },
+    {
+      "rule": "DiscardedAssertThat",
+      "file": "spec/example/BrokenTest.java",
+      "line": 13,
+      "column": 9,
+      "endLine": 13,
+      "endColumn": 26,
+      "message": "The AssertJ assertion object is discarded. Chain an assertion that checks the expected result."
+    },
+    {
+      "rule": "MissingExceptionExpectation",
+      "file": "spec/example/BrokenTest.java",
+      "line": 18,
+      "column": 9,
+      "endLine": 22,
+      "endColumn": 10,
+      "message": "The test passes if this call returns normally. Wrap the call in assertThrows and assert on the returned exception."
+    },
+    {
+      "rule": "MissingExceptionExpectation",
+      "file": "spec/example/BrokenTest.java",
+      "line": 27,
+      "column": 9,
+      "endLine": 31,
+      "endColumn": 10,
+      "message": "The test passes if this call returns normally. Wrap the call in assertThrows and assert on the returned exception."
+    }
+  ]
+}

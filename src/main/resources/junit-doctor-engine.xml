@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<ruleset name="JUnit Doctor engine checks" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Checks for a JUnit 4 test annotation in a Jupiter-only run.</description>
+  <rule name="JUnit4TestOnJupiter" language="java" class="dev.junitdoctor.JupiterOnlyRule"
+        message="This JUnit 4 test annotation is ignored by Jupiter. Migrate the test to Jupiter or enable the Vintage engine.">
+    <description>JUnit 4 test method in a module configured for Jupiter alone.</description>
+    <priority>2</priority>
+  </rule>
+</ruleset>

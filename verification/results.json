@@ -1,0 +1,130 @@
+[
+  {
+    "case": "jupiter",
+    "mavenExit": 0,
+    "findings": 4,
+    "engineCheck": "enabled",
+    "surefireTests": [
+      "alsoRunsOnJupiter",
+      "assertProviderPerformsCheck",
+      "bothPathsAssert",
+      "discardedAssertion",
+      "explicitExpectation",
+      "explicitFailure",
+      "fluentAndAssignedAssertions",
+      "passesOnNormalReturn",
+      "passesOnNormalReturnWithAssertJ",
+      "suppressed",
+      "unrelatedHelper"
+    ]
+  },
+  {
+    "case": "mixed",
+    "mavenExit": 0,
+    "findings": 3,
+    "engineCheck": "not-applicable",
+    "surefireTests": [
+      "alsoRunsOnJupiter",
+      "alsoRunsOnJupiter",
+      "assertProviderPerformsCheck",
+      "bothPathsAssert",
+      "discardedAssertion",
+      "explicitExpectation",
+      "explicitFailure",
+      "fluentAndAssignedAssertions",
+      "legacyOnly",
+      "passesOnNormalReturn",
+      "passesOnNormalReturnWithAssertJ",
+      "suppressed",
+      "unrelatedHelper"
+    ]
+  },
+  {
+    "case": "unspecified",
+    "mavenExit": 0,
+    "findings": 3,
+    "engineCheck": "skipped",
+    "surefireTests": [
+      "alsoRunsOnJupiter",
+      "assertProviderPerformsCheck",
+      "bothPathsAssert",
+      "discardedAssertion",
+      "explicitExpectation",
+      "explicitFailure",
+      "fluentAndAssignedAssertions",
+      "passesOnNormalReturn",
+      "passesOnNormalReturnWithAssertJ",
+      "suppressed",
+      "unrelatedHelper"
+    ]
+  },
+  {
+    "case": "explicit",
+    "mavenExit": 0,
+    "findings": 4,
+    "engineCheck": "enabled",
+    "surefireTests": [
+      "alsoRunsOnJupiter",
+      "assertProviderPerformsCheck",
+      "bothPathsAssert",
+      "discardedAssertion",
+      "explicitExpectation",
+      "explicitFailure",
+      "fluentAndAssignedAssertions",
+      "passesOnNormalReturn",
+      "passesOnNormalReturnWithAssertJ",
+      "suppressed",
+      "unrelatedHelper"
+    ]
+  },
+  {
+    "case": "gated",
+    "mavenExit": 1,
+    "findings": 4,
+    "engineCheck": "enabled",
+    "surefireTests": [
+      "alsoRunsOnJupiter",
+      "assertProviderPerformsCheck",
+      "bothPathsAssert",
+      "discardedAssertion",
+      "explicitExpectation",
+      "explicitFailure",
+      "fluentAndAssignedAssertions",
+      "passesOnNormalReturn",
+      "passesOnNormalReturnWithAssertJ",
+      "suppressed",
+      "unrelatedHelper"
+    ]
+  },
+  {
+    "case": "clean",
+    "mavenExit": 0,
+    "findings": 0,
+    "engineCheck": "enabled",
+    "surefireTests": [
+      "alsoRunsOnJupiter",
+      "assertProviderPerformsCheck",
+      "bothPathsAssert",
+      "explicitExpectation",
+      "explicitFailure",
+      "fluentAndAssignedAssertions",
+      "suppressed",
+      "unrelatedHelper"
+    ]
+  },
+  {
+    "case": "repaired",
+    "scanExit": 0,
+    "findings": 0,
+    "surefireExit": 1,
+    "failingTests": [
+      "passesOnNormalReturn",
+      "passesOnNormalReturnWithAssertJ"
+    ]
+  },
+  {
+    "case": "malformed",
+    "mavenExit": 1,
+    "scanError": true
+  }
+]

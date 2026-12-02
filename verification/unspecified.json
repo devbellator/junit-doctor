@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "module": "dev.junitdoctor.fixtures:sample",
+  "filesScanned": 2,
+  "junit4TestOnJupiter": {
+    "status": "skipped",
+    "reason": "No unambiguous Surefire engine include list. Set junitDoctor.engines to the effective engine IDs to check explicitly."
+  },
+  "findings": [
+    {
+      "rule": "DiscardedAssertThat",
+      "file": "spec/example/BrokenTest.java",
+      "line": 13,
+      "column": 9,
+      "endLine": 13,
+      "endColumn": 26,
+      "message": "The AssertJ assertion object is discarded. Chain an assertion that checks the expected result."
+    },
+    {
+      "rule": "MissingExceptionExpectation",
+      "file": "spec/example/BrokenTest.java",
+      "line": 18,
+      "column": 9,
+      "endLine": 22,
+      "endColumn": 10,
+      "message": "The test passes if this call returns normally. Wrap the call in assertThrows and assert on the returned exception."
+    },
+    {
+      "rule": "MissingExceptionExpectation",
+      "file": "spec/example/BrokenTest.java",
+      "line": 27,
+      "column": 9,
+      "endLine": 31,
+      "endColumn": 10,
+      "message": "The test passes if this call returns normally. Wrap the call in assertThrows and assert on the returned exception."
+    }
+  ]
+}

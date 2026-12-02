@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<ruleset name="JUnit Doctor" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Checks for ineffective assertions in Java test sources.</description>
+  <rule name="DiscardedAssertThat" language="java" class="dev.junitdoctor.DiscardedAssertThatRule"
+        message="The AssertJ assertion object is discarded. Chain an assertion that checks the expected result.">
+    <description>Standalone calls to AssertJ assertThat discard the returned assertion.</description>
+    <priority>2</priority>
+  </rule>
+  <rule name="MissingExceptionExpectation" language="java" class="dev.junitdoctor.MissingExceptionExpectationRule"
+        message="The test passes if this call returns normally. Wrap the call in assertThrows and assert on the returned exception.">
+    <description>A terminal try/catch checks the exception only when it is thrown.</description>
+    <priority>2</priority>
+  </rule>
+</ruleset>

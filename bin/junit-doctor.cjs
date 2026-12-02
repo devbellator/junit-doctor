@@ -17,7 +17,7 @@ Scan the nearest Maven project, starting at directory or the current folder.
   --help           Show this help`;
 
 const { selectedFiles } = require("./git-files.cjs");
-const { fixWithCodex } = require("./handoff.cjs");
+const { destinations, handoff } = require("./handoff.cjs");
 const { browse, count, interactive, renderReport, startProgress } = require("./terminal.cjs");
 
 async function main(args) {
@@ -135,8 +135,8 @@ async function main(args) {
       " in " + ((Date.now() - started) / 1000).toFixed(1) + "s");
     const groups = reports.flatMap(report => renderReport(report, !tty));
     if (groups.length && tty) {
-      const selected = await browse(groups);
-      return Array.isArray(selected) ? fixWithCodex(project, scratch, selected) : selected;
+      const selected = await browse(groups, destinations());
+      return typeof selected === "number" ? selected : handoff(project, selected.groups, selected.destination);
     }
     return ci && groups.length ? 1 : 0;
   } finally {

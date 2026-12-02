@@ -1,4 +1,4 @@
-"""Exercise the installed CLI in a terminal against a Maven project and a local stand-in for Codex."""
+"""Exercise the installed CLI in a terminal against a Maven project and stand-ins for the agent and IDE launchers."""
 import json
 import os
 from pathlib import Path
@@ -44,7 +44,8 @@ def interact(project, env, steps):
                     assert chunk, (marker, pending[-2000:])
                     pending += chunk
                 pending = pending.split(marker, 1)[1]
-                os.write(master, key)
+                if key:
+                    os.write(master, key)
             assert proc.wait(timeout=15) == 0
         finally:
             if proc.poll() is None:
@@ -80,6 +81,14 @@ else:
 Path(os.environ["CAPTURE"]).write_text(json.dumps(groups))
 """)
     agent.chmod(0o755)
+    for name in ("claude", "cursor-agent", "code", "cursor", "idea"):
+        path = temp / name
+        path.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+Path(os.environ["CAPTURE"]).write_text(json.dumps([Path(sys.argv[0]).name, os.getcwd(), sys.argv[1:]]))
+""")
+        path.chmod(0o755)
     capture = temp / "capture.json"
     env = {**os.environ, "PATH": str(temp) + os.pathsep + os.environ["PATH"], "TERM": "xterm",
            "CAPTURE": str(capture), "PROJECT": str(project)}
@@ -97,18 +106,38 @@ Path(os.environ["CAPTURE"]).write_text(json.dumps(groups))
     summary = b"f to fix all findings"
     rules = b"f fix selected rule"
     detail = b"f fix this finding"
-    interact(project, env, [(summary, b"f")])
+    picker = b"Enter open"
+    choose_first = (picker, b"\r")
+    interact(project, env, [(summary, b"f"), choose_first])
     assert sorted(len(g["sites"]) for g in json.loads(capture.read_text())) == [1, 2]
-    interact(project, env, [(summary, b"\r"), (rules, b"\x1b[B"), (rules, b"f")])
+    interact(project, env, [(summary, b"\r"), (rules, b"\x1b[B"), (rules, b"f"), choose_first])
     group, = json.loads(capture.read_text())
     assert group["rule"] == "SimplifiableTestAssertion" and len(group["sites"]) == 2
     interact(project, env, [(summary, b"\r"), (rules, b"\x1b[B"), (rules, b"\r"),
-                            (detail, b"\x1b[B"), (b"2 of 2", b"f")])
+                            (detail, b"\x1b[B"), (b"2 of 2", b"f"), choose_first])
     assert git("diff", "--name-only").strip() == "spec/example/ExampleTest.java"
     assert not git("diff", "--cached", "--name-only")
     assert test.read_text() == source.replace('assertEquals(true, "second"', 'assertTrue("second"')
+    for index, name in enumerate(("claude", "cursor-agent", "code", "cursor", "idea"), start=1):
+        steps = [(summary, b"f"), (picker, b"\x1b"), (b"\x1b[?1049l", b"f")]
+        steps += [(picker, b"\x1b[B")] * index
+        interact(project, env, [*steps, choose_first])
+        command, cwd, args = json.loads(capture.read_text())
+        assert command == name and Path(cwd) == project.resolve()
+        if name in ("cursor", "idea"):
+            assert args == [cwd]
+        else:
+            assert args[:-1] == (["chat", "--mode", "agent"] if name == "code" else [])
+            manifest = Path(json.loads(args[-1].split(" diagnostics from ", 1)[1][:-1]))
+            assert sum(len(g["sites"]) for g in json.loads(manifest.read_text())) == 2
+
+    capture.unlink()
+    interact(project, env, [(summary, b"\r"), (rules, b"\r"), (detail, b"f"), (picker, b"\x1b"),
+                            (detail, b"f"), *[(picker, b"\x1b[B")] * 6, choose_first,
+                            (b"Paste this into your agent or IDE chat", None), (b"ExampleTest.java", None)])
+    assert not capture.exists()
     run("mvn", "-q", "-Dtest=ExampleTest", "test")
     output = run(doctor)
     assert "2 issues in 1 file" in output and "ExampleTest.java:6:" in output
     assert "ExampleTest.java:9:" not in output
-    print("Report, rule and single-finding handoffs passed. The fixture has one unstaged edit, passing tests and one fewer finding.")
+    print("Six launcher contracts, prompt fallback and cancellation passed. The fixture has one unstaged edit, passing tests and one fewer finding.")

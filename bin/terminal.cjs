@@ -79,10 +79,19 @@ function renderReport({ result, reportPath }, detailed) {
   return groups.map(g => ({ ...g, module: clean(module), reportPath }));
 }
 
-async function browse(groups) {
+async function browse(groups, destinations) {
   const input = process.stdin, out = process.stdout;
   let index = 0, site = null, inBrowser = false;
+  let destinationIndex = null;
+  const summaryKeys = "Enter to explore findings · f to fix all findings · q to quit";
   function paint() {
+    if (destinationIndex !== null) {
+      const rows = [color(1, "Fix with…"), ""];
+      destinations.forEach((item, i) => rows.push((i === destinationIndex ? color(36, "❯ ") : "  ") + item.label));
+      rows.push("", "↑/↓ select   Enter open   Esc back");
+      out.write("\x1b[H\x1b[2J" + rows.join("\n"));
+      return;
+    }
     if (!inBrowser) return;
     const g = groups[index];
     const rows = [color(1, "JUnit Doctor · Findings"), ""];
@@ -91,11 +100,11 @@ async function browse(groups) {
       const first = Math.max(0, index - span + 1);
       groups.slice(first, first + span).forEach((item, i) => rows.push(
         (first + i === index ? color(36, "❯ ") : "  ") + item.title + " × " + item.sites.length + " · " + item.module));
-      rows.push("", "↑/↓ select   Enter details   f fix selected rule with Codex   q quit");
+      rows.push("", "↑/↓ select   Enter details   f fix selected rule   q quit");
     } else {
       const f = g.sites[site];
       rows.push(g.title, g.module + " · " + g.rule, "", location(f), clean(f.message), "",
-        (site + 1) + " of " + g.sites.length, "↑/↓ location   f fix this finding with Codex   Esc back   q quit");
+        (site + 1) + " of " + g.sites.length, "↑/↓ location   f fix this finding   Esc back   q quit");
     }
     out.write("\x1b[H\x1b[2J" + rows.join("\n"));
   }
@@ -109,17 +118,33 @@ async function browse(groups) {
       process.off("SIGHUP", hup);
       input.setRawMode(Boolean(wasRaw));
       input.pause();
-      if (inBrowser) out.write("\x1b[?25h\x1b[?1049l");
+      if (inBrowser || destinationIndex !== null) out.write("\x1b[?25h\x1b[?1049l");
       resolve(code);
     }
     const end = () => finish(0), term = () => finish(143), hup = () => finish(129);
     function keypress(_, key = {}) {
       if (key.ctrl && key.name === "c") return finish(130);
       if (key.name === "q" || (key.ctrl && key.name === "d")) return finish(0);
+      if (destinationIndex !== null) {
+        if (key.name === "return") {
+          const g = groups[index];
+          const selected = !inBrowser ? groups : site === null ? [g] : [{ ...g, sites: [g.sites[site]] }];
+          return finish({ groups: selected, destination: destinations[destinationIndex] });
+        }
+        if (key.name === "escape") {
+          destinationIndex = null;
+          if (!inBrowser) out.write("\x1b[?25h\x1b[?1049l");
+        } else if (key.name === "down") {
+          destinationIndex = Math.min(destinations.length - 1, destinationIndex + 1);
+        } else if (key.name === "up") {
+          destinationIndex = Math.max(0, destinationIndex - 1);
+        }
+        return paint();
+      }
       if (key.name === "f" && !key.ctrl && !key.meta) {
-        if (!inBrowser) return finish(groups);
-        const group = groups[index];
-        return finish(site === null ? [group] : [{ ...group, sites: [group.sites[site]] }]);
+        if (!inBrowser) out.write("\x1b[?1049h\x1b[?25l");
+        destinationIndex = 0;
+        return paint();
       }
       if (!inBrowser) {
         if (key.name === "escape") return finish(0);
@@ -144,7 +169,7 @@ async function browse(groups) {
     out.on("resize", paint);
     process.once("SIGTERM", term);
     process.once("SIGHUP", hup);
-    console.log("\nEnter to explore findings · f to fix all findings with Codex · q to quit");
+    console.log("\n" + summaryKeys);
   });
 }
 module.exports = { count, interactive, renderReport, startProgress, browse };
